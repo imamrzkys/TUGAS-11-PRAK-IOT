@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "author": "Imam Rizki Sa",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 50, "left": -40, "attrs": {} },
+    {
+      "type": "wokwi-servo",
+      "id": "esc_m1",
+      "top": -60,
+      "left": -300,
+      "attrs": { "horn": "single" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "esc_m4",
+      "top": 150,
+      "left": -300,
+      "attrs": { "horn": "single" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "esc_m2",
+      "top": -60,
+      "left": 210,
+      "attrs": { "horn": "single" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "esc_m3",
+      "top": 150,
+      "left": 210,
+      "attrs": { "horn": "single" }
+    },
+    { "type": "wokwi-mpu6050", "id": "imu", "top": -24.98, "left": -26.48, "attrs": {} },
+    {
+      "type": "wokwi-led",
+      "id": "led_arm",
+      "top": 255.6,
+      "left": 253.4,
+      "attrs": { "color": "lime" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_arm",
+      "top": 330.35,
+      "left": 115.2,
+      "attrs": { "value": "220" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ],
+    [ "esc_m1:PWM", "esp:D32", "orange", [ "h30", "v145" ] ],
+    [ "esc_m1:V+", "esp:VIN", "red", [ "h-26.4", "v259.7", "h249.6", "v-50.7" ] ],
+    [ "esc_m1:GND", "esp:GND.1", "black", [ "h-16.8", "v307.6", "h412.8", "v-98.6" ] ],
+    [ "esc_m4:PWM", "esp:D26", "blue", [ "h35", "v-35" ] ],
+    [ "esc_m4:V+", "esp:VIN", "red", [ "h-16.8", "v40.1", "h268.8", "v-41.1" ] ],
+    [ "esc_m4:GND", "esp:GND.1", "black", [ "h5", "v88", "h381.4", "v-89" ] ],
+    [ "esc_m2:PWM", "esp:D33", "gold", [ "h-40", "v185" ] ],
+    [ "esc_m2:V+", "esp:VIN", "red", [ "h-37.2", "v269.3", "h-268.8", "v-60.3" ] ],
+    [ "esc_m2:GND", "esp:GND.1", "black", [ "h-15", "v310" ] ],
+    [ "esc_m3:PWM", "esp:D25", "green", [ "h-45", "v59.4", "h-232.2", "v-137.1" ] ],
+    [ "esc_m3:V+", "esp:VIN", "red", [ "h-25", "v49.7", "h-242.6", "v-50.7" ] ],
+    [ "esc_m3:GND", "esp:GND.1", "black", [ "h-15", "v1.6", "h-133.7" ] ],
+    [ "imu:VCC", "esp:3V3", "red", [ "v15", "h67.28", "v212.7" ] ],
+    [ "imu:GND", "esp:GND.2", "black", [ "v-19.2", "h90", "v237.4" ] ],
+    [ "imu:SDA", "esp:D21", "green", [ "v-48", "h65", "v180.1" ] ],
+    [ "imu:SCL", "esp:D22", "purple", [ "v-28.8", "h75", "v132" ] ],
+    [ "esp:D4", "r_arm:1", "lime", [ "h92.3", "v45", "h-38.4", "v121" ] ],
+    [ "r_arm:2", "led_arm:A", "lime", [] ],
+    [ "led_arm:C", "esp:GND.2", "black", [ "v15", "h-124.4", "v-113.6" ] ]
+  ],
+  "dependencies": {}
+}

@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IoT Drone Quadcopter GCS Dashboard</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; justify-content: center; }
+    .container { max-width: 960px; width: 100%; background: #1e293b; border-radius: 16px; padding: 24px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
+    h1 { margin: 0 0 16px 0; font-size: 1.45rem; color: #38bdf8; text-align: center; }
+    .top-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #0f172a; padding: 12px 16px; border-radius: 10px; border: 1px solid #334155; margin-bottom: 14px; }
+    .top-bar input { flex: 1; min-width: 160px; padding: 8px 12px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; }
+    .badge { padding: 5px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: 700; }
+    .ok { background: #166534; color: #4ade80; }
+    .warn { background: #854d0e; color: #fde047; }
+    .err { background: #991b1b; color: #fca5a5; }
+    .notice { display: none; background: #78350f; border: 1px solid #f59e0b; color: #fef3c7; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 0.9rem; font-weight: 600; text-align: center; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 18px; }
+    .card h2 { font-size: 1rem; margin: 0 0 14px 0; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    button { padding: 9px 14px; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; transition: 0.15s; color: #fff; }
+    .btn-blue { background: #0284c7; } .btn-blue:hover { background: #0369a1; }
+    .btn-green { background: #16a34a; } .btn-green:hover { background: #15803d; }
+    .btn-gray { background: #334155; } .btn-gray:hover { background: #475569; }
+    .btn-red { background: #dc2626; } .btn-red:hover { background: #b91c1c; }
+    .slider-box { margin-bottom: 12px; }
+    .slider-label { display: flex; justify-content: space-between; font-size: 0.9rem; margin-bottom: 4px; }
+    .val { font-family: monospace; color: #38bdf8; font-weight: bold; }
+    input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .drone-frame { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 6px 0; }
+    .rotor { background: #1e293b; border: 2px solid #334155; border-radius: 12px; padding: 12px; text-align: center; transition: border-color 0.15s; }
+    .rotor-name { font-size: 0.82rem; color: #94a3b8; margin-bottom: 4px; font-weight: 600; }
+    .rotor-pwm { font-family: monospace; font-size: 1.2rem; font-weight: bold; color: #f8fafc; }
+    .prop-wrap { display: flex; justify-content: center; margin: 8px 0; }
+    .prop { width: 56px; height: 56px; transform-origin: 50% 50%; }
+    .spin-cw { animation: spinCW 1s linear infinite; }
+    .spin-ccw { animation: spinCCW 1s linear infinite; }
+    @keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+    .bar-bg { width: 100%; height: 8px; background: #0f172a; border-radius: 4px; margin-top: 8px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; transition: width 0.12s; }
+    .bar-cw { background: #38bdf8; }
+    .bar-ccw { background: #4ade80; }
+    .imu-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+    .imu-box { background: #1e293b; border-radius: 8px; padding: 10px; text-align: center; border: 1px solid #334155; }
+    .imu-box small { color: #94a3b8; display: block; font-size: 0.78rem; }
+    .imu-box span { font-family: monospace; font-size: 1.1rem; color: #4ade80; font-weight: bold; }
+    .arm-pill { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: bold; margin-left: auto; }
+    .armed { background: #15803d; color: #dcfce7; }
+    .disarmed { background: #475569; color: #e2e8f0; }
+    .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .legend { font-size: 0.78rem; color: #94a3b8; margin-top: 8px; text-align: center; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>Ground Control Station - Drone Quadcopter (ESP32 Wokwi)</h1>
+
+  <div class="top-bar">
+    <span>Broker MQTT:</span>
+    <span id="statusBadge" class="badge err">Terputus</span>
+    <input type="text" id="deviceId" value="drone_iot_01" placeholder="Device ID">
+    <button class="btn-blue" onclick="connectMQTT()">Hubungkan</button>
+    <span id="armState" class="arm-pill disarmed">DISARMED</span>
+  </div>
+
+  <div id="noticeBar" class="notice"></div>
+
+  <div class="grid">
+    <!-- Panel Kendali Terbang -->
+    <div class="card">
+      <h2>Kendali Penerbangan</h2>
+
+      <div class="btn-row">
+        <button class="btn-green" id="btnArm" onclick="toggleArm()">ARM</button>
+        <button class="btn-gray" id="btnStab" onclick="toggleStab()">Auto-Level: ON</button>
+        <button class="btn-red" onclick="emergencyStop()">EMERGENCY STOP</button>
+      </div>
+
+      <div class="slider-box">
+        <div class="slider-label">
+          <span>Throttle (Daya Angkat)</span>
+          <span class="val"><span id="v-thr">0</span>%</span>
+        </div>
+        <input type="range" id="s-thr" min="0" max="100" value="0" oninput="onThrottleInput(this.value)">
+      </div>
+
+      <div class="slider-box">
+        <div class="slider-label">
+          <span>Roll (Kiri - / Kanan +)</span>
+          <span class="val"><span id="v-roll">0</span>°</span>
+        </div>
+        <input type="range" id="s-roll" min="-30" max="30" value="0" oninput="sendCmd('roll', this.value, 'v-roll', false)">
+      </div>
+
+      <div class="slider-box">
+        <div class="slider-label">
+          <span>Pitch (Mundur - / Maju +)</span>
+          <span class="val"><span id="v-pitch">0</span>°</span>
+        </div>
+        <input type="range" id="s-pitch" min="-30" max="30" value="0" oninput="sendCmd('pitch', this.value, 'v-pitch', false)">
+      </div>
+
+      <div class="slider-box">
+        <div class="slider-label">
+          <span>Yaw (Putar Kiri - / Kanan +)</span>
+          <span class="val"><span id="v-yaw">0</span>°/s</span>
+        </div>
+        <input type="range" id="s-yaw" min="-30" max="30" value="0" oninput="sendCmd('yaw', this.value, 'v-yaw', false)">
+      </div>
+
+      <h2 style="margin-top:16px;">Preset Manuver Cepat</h2>
+      <div class="preset-grid">
+        <button class="btn-gray" onclick="setPreset(50, 0, 0, 0)">Hover 50%</button>
+        <button class="btn-gray" onclick="setPreset(55, 0, 15, 0)">Maju</button>
+        <button class="btn-gray" onclick="setPreset(55, 0, -15, 0)">Mundur</button>
+        <button class="btn-gray" onclick="setPreset(55, -15, 0, 0)">Geser Kiri</button>
+        <button class="btn-gray" onclick="setPreset(55, 15, 0, 0)">Geser Kanan</button>
+        <button class="btn-gray" onclick="setPreset(0, 0, 0, 0)">Reset / Idle</button>
+      </div>
+    </div>
+
+    <!-- Panel Telemetri X-Frame & IMU -->
+    <div class="card">
+      <h2>Status Motor X-Frame (Telemetri)</h2>
+
+      <div class="drone-frame">
+        <!-- M1 Front-Left (CW) -->
+        <div class="rotor" id="card-m1">
+          <div class="rotor-name">M1 • Front-Left (CW)</div>
+          <div class="prop-wrap">
+            <svg id="prop-m1" class="prop spin-cw" viewBox="0 0 64 64" style="animation-play-state: paused;">
+              <rect x="28" y="4" width="8" height="56" rx="4" fill="#38bdf8"/>
+              <rect x="4" y="28" width="56" height="8" rx="4" fill="#38bdf8" opacity="0.75"/>
+              <circle cx="32" cy="32" r="7" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+            </svg>
+          </div>
+          <div class="rotor-pwm"><span id="t-m1">1000</span> µs</div>
+          <div class="bar-bg"><div class="bar-fill bar-cw" id="b-m1"></div></div>
+        </div>
+
+        <!-- M2 Front-Right (CCW) -->
+        <div class="rotor" id="card-m2">
+          <div class="rotor-name">M2 • Front-Right (CCW)</div>
+          <div class="prop-wrap">
+            <svg id="prop-m2" class="prop spin-ccw" viewBox="0 0 64 64" style="animation-play-state: paused;">
+              <rect x="28" y="4" width="8" height="56" rx="4" fill="#4ade80"/>
+              <rect x="4" y="28" width="56" height="8" rx="4" fill="#4ade80" opacity="0.75"/>
+              <circle cx="32" cy="32" r="7" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+            </svg>
+          </div>
+          <div class="rotor-pwm"><span id="t-m2">1000</span> µs</div>
+          <div class="bar-bg"><div class="bar-fill bar-ccw" id="b-m2"></div></div>
+        </div>
+
+        <!-- M4 Rear-Left (CCW) -->
+        <div class="rotor" id="card-m4">
+          <div class="rotor-name">M4 • Rear-Left (CCW)</div>
+          <div class="prop-wrap">
+            <svg id="prop-m4" class="prop spin-ccw" viewBox="0 0 64 64" style="animation-play-state: paused;">
+              <rect x="28" y="4" width="8" height="56" rx="4" fill="#4ade80"/>
+              <rect x="4" y="28" width="56" height="8" rx="4" fill="#4ade80" opacity="0.75"/>
+              <circle cx="32" cy="32" r="7" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+            </svg>
+          </div>
+          <div class="rotor-pwm"><span id="t-m4">1000</span> µs</div>
+          <div class="bar-bg"><div class="bar-fill bar-ccw" id="b-m4"></div></div>
+        </div>
+
+        <!-- M3 Rear-Right (CW) -->
+        <div class="rotor" id="card-m3">
+          <div class="rotor-name">M3 • Rear-Right (CW)</div>
+          <div class="prop-wrap">
+            <svg id="prop-m3" class="prop spin-cw" viewBox="0 0 64 64" style="animation-play-state: paused;">
+              <rect x="28" y="4" width="8" height="56" rx="4" fill="#38bdf8"/>
+              <rect x="4" y="28" width="56" height="8" rx="4" fill="#38bdf8" opacity="0.75"/>
+              <circle cx="32" cy="32" r="7" fill="#0f172a" stroke="#e2e8f0" stroke-width="2"/>
+            </svg>
+          </div>
+          <div class="rotor-pwm"><span id="t-m3">1000</span> µs</div>
+          <div class="bar-bg"><div class="bar-fill bar-cw" id="b-m3"></div></div>
+        </div>
+      </div>
+
+      <div class="legend">Biru = Searah Jarum Jam (CW) &bull; Hijau = Berlawanan Jarum Jam (CCW)</div>
+
+      <h2 style="margin-top:16px;">Pembacaan Sensor IMU (MPU6050)</h2>
+      <div class="imu-grid">
+        <div class="imu-box">
+          <small>Roll Aktual</small>
+          <span id="imu-r">0.0°</span>
+        </div>
+        <div class="imu-box">
+          <small>Pitch Aktual</small>
+          <span id="imu-p">0.0°</span>
+        </div>
+        <div class="imu-box">
+          <small>Gyro Z (Yaw)</small>
+          <span id="imu-gz">0.0°/s</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let client = null;
+  let armed = false;
+  let stabOn = true;
+  let noticeTimer = null;
+  const cmdTimers = {};
+  const motorDir = { m1: 'cw', m2: 'ccw', m3: 'cw', m4: 'ccw' };
+  const brokerUrl = 'wss://broker.hivemq.com:8884/mqtt';
+
+  function getDevId() {
+    return document.getElementById('deviceId').value.trim();
+  }
+
+  function showNotice(msg) {
+    const bar = document.getElementById('noticeBar');
+    bar.textContent = msg;
+    bar.style.display = 'block';
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      bar.style.display = 'none';
+    }, 3500);
+  }
+
+  function connectMQTT() {
+    if (client) {
+      client.end(true);
+    }
+
+    const badge = document.getElementById('statusBadge');
+    badge.textContent = 'Menghubungkan...';
+    badge.className = 'badge warn';
+
+    client = mqtt.connect(brokerUrl, {
+      clientId: 'WebGCS-' + Math.random().toString(16).slice(2, 10),
+      keepalive: 60,
+      reconnectPeriod: 3000
+    });
+
+    client.on('connect', () => {
+      badge.textContent = 'Terhubung (HiveMQ)';
+      badge.className = 'badge ok';
+      const devId = getDevId();
+      if (devId) {
+        client.subscribe(`praktikum/${devId}/telemetry`);
+      }
+    });
+
+    client.on('reconnect', () => {
+      badge.textContent = 'Menghubungkan ulang...';
+      badge.className = 'badge warn';
+    });
+
+    client.on('error', (err) => {
+      console.error('MQTT Error:', err);
+      badge.textContent = 'Error Koneksi';
+      badge.className = 'badge err';
+    });
+
+    client.on('message', (topic, message) => {
+      try {
+        const d = JSON.parse(message.toString());
+        updateMotorCard('m1', d.m1);
+        updateMotorCard('m2', d.m2);
+        updateMotorCard('m3', d.m3);
+        updateMotorCard('m4', d.m4);
+
+        document.getElementById('imu-r').textContent = `${Number(d.r).toFixed(1)}°`;
+        document.getElementById('imu-p').textContent = `${Number(d.p).toFixed(1)}°`;
+        document.getElementById('imu-gz').textContent = `${Number(d.gz).toFixed(1)}°/s`;
+
+        armed = (d.arm === 1);
+        const armEl = document.getElementById('armState');
+        const btnArm = document.getElementById('btnArm');
+        armEl.textContent = armed ? 'ARMED' : 'DISARMED';
+        armEl.className = armed ? 'arm-pill armed' : 'arm-pill disarmed';
+        btnArm.textContent = armed ? 'DISARM' : 'ARM';
+        btnArm.className = armed ? 'btn-gray' : 'btn-green';
+
+        stabOn = (d.stab === 1);
+        document.getElementById('btnStab').textContent = `Auto-Level: ${stabOn ? 'ON' : 'OFF'}`;
+      } catch (e) {
+        console.error('JSON telemetry error:', e);
+      }
+    });
+
+    client.on('close', () => {
+      badge.textContent = 'Terputus';
+      badge.className = 'badge err';
+    });
+  }
+
+  function updateMotorCard(id, pwm) {
+    document.getElementById(`t-${id}`).textContent = pwm;
+    const pct = Math.max(0, Math.min(100, (pwm - 1000) / 10));
+    document.getElementById(`b-${id}`).style.width = `${pct}%`;
+
+    const activeColor = motorDir[id] === 'cw' ? '#38bdf8' : '#4ade80';
+    document.getElementById(`card-${id}`).style.borderColor = pct > 2 ? activeColor : '#334155';
+
+    const prop = document.getElementById(`prop-${id}`);
+    if (prop) {
+      if (pct <= 2) {
+        prop.style.animationPlayState = 'paused';
+      } else {
+        // Semakin tinggi PWM (1000->2000 us), semakin cepat putaran (1.53s -> 0.15s per putaran)
+        const duration = (1.6 - (pct / 100) * 1.45).toFixed(2);
+        prop.style.animationDuration = `${duration}s`;
+        prop.style.animationPlayState = 'running';
+      }
+    }
+  }
+
+  function clearPendingTimers() {
+    Object.keys(cmdTimers).forEach((k) => {
+      clearTimeout(cmdTimers[k]);
+      delete cmdTimers[k];
+    });
+  }
+
+  function sendCmd(sub, val, labelId, immediate = false) {
+    if (labelId) document.getElementById(labelId).textContent = val;
+    const devId = getDevId();
+    if (!client || !client.connected || !devId) return;
+
+    const topic = `praktikum/${devId}/cmd/${sub}`;
+    const payload = String(val);
+
+    if (cmdTimers[sub]) {
+      clearTimeout(cmdTimers[sub]);
+      delete cmdTimers[sub];
+    }
+
+    if (immediate) {
+      client.publish(topic, payload);
+    } else {
+      cmdTimers[sub] = setTimeout(() => {
+        if (client && client.connected) {
+          client.publish(topic, payload);
+        }
+        delete cmdTimers[sub];
+      }, 80);
+    }
+  }
+
+  function onThrottleInput(val) {
+    if (!armed && Number(val) > 0) {
+      showNotice('Status masih DISARMED — klik tombol ARM agar motor aktif.');
+    }
+    sendCmd('throttle', val, 'v-thr', false);
+  }
+
+  function toggleArm() {
+    const next = armed ? '0' : '1';
+    sendCmd('arm', next, null, true);
+    if (next === '0') {
+      if (cmdTimers['throttle']) {
+        clearTimeout(cmdTimers['throttle']);
+        delete cmdTimers['throttle'];
+      }
+      document.getElementById('s-thr').value = 0;
+      document.getElementById('v-thr').textContent = '0';
+    }
+  }
+
+  function toggleStab() {
+    sendCmd('stab', stabOn ? '0' : '1', null, true);
+  }
+
+  function emergencyStop() {
+    clearPendingTimers();
+    const devId = getDevId();
+    if (client && client.connected && devId) {
+      client.publish(`praktikum/${devId}/cmd/failsafe`, 'STOP');
+    }
+    setPreset(0, 0, 0, 0);
+    showNotice('EMERGENCY STOP aktif — seluruh motor dikembalikan ke 1000 µs.');
+  }
+
+  function setPreset(thr, roll, pitch, yaw) {
+    if (thr > 0 && !armed) {
+      showNotice('Klik tombol ARM terlebih dahulu agar motor aktif!');
+      return;
+    }
+    document.getElementById('s-thr').value = thr;
+    document.getElementById('s-roll').value = roll;
+    document.getElementById('s-pitch').value = pitch;
+    document.getElementById('s-yaw').value = yaw;
+    sendCmd('throttle', thr, 'v-thr', true);
+    sendCmd('roll', roll, 'v-roll', true);
+    sendCmd('pitch', pitch, 'v-pitch', true);
+    sendCmd('yaw', yaw, 'v-yaw', true);
+  }
+
+  window.onload = connectMQTT;
+</script>
+
+</body>
+</html>
